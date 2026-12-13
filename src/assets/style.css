@@ -1,0 +1,135 @@
+@import "tailwindcss";
+
+/*
+ * "Tide log" design tokens. Followers come and go like a tide: arrivals are
+ * `flow` (sea green), departures are `ebb` (deep rose) — the two colors carry
+ * the meaning everywhere, so nothing else competes with them. Semantic
+ * variables switch with the OS color scheme; `:host` makes them reach the
+ * content script's shadow-DOM overlay too.
+ */
+:root,
+:host {
+  --page: #f3f7f6;
+  --surface: #ffffff;
+  --sunken: #e9f0ee;
+  --line: #dbe6e2;
+  --ink: #1f2d3a;
+  --muted: #5e6e7a;
+  --flow: #0f8a6c;
+  --flow-wash: #dff2ec;
+  --ebb: #c23b5a;
+  --ebb-wash: #f8e3e8;
+  --wave: #2f6fde;
+  --wave-ink: #ffffff;
+  --warn: #9a6408;
+  --warn-wash: #fbf0d9;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root,
+  :host {
+    --page: #0e1a20;
+    --surface: #15242c;
+    --sunken: #1b2d36;
+    --line: #263b45;
+    --ink: #e4edf0;
+    --muted: #93a6af;
+    --flow: #44c9a1;
+    --flow-wash: #133a31;
+    --ebb: #f07b95;
+    --ebb-wash: #40202a;
+    --wave: #6f9cf2;
+    --wave-ink: #0e1a20;
+    --warn: #e8b455;
+    --warn-wash: #3a2e15;
+  }
+}
+
+@theme inline {
+  --color-page: var(--page);
+  --color-surface: var(--surface);
+  --color-sunken: var(--sunken);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-flow: var(--flow);
+  --color-flow-wash: var(--flow-wash);
+  --color-ebb: var(--ebb);
+  --color-ebb-wash: var(--ebb-wash);
+  --color-wave: var(--wave);
+  --color-wave-ink: var(--wave-ink);
+  --color-warn: var(--warn);
+  --color-warn-wash: var(--warn-wash);
+  --font-sans: "Avenir Next", "Avenir", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+
+/*
+ * Unlayered on purpose: Chromium injects its own unlayered stylesheet into
+ * extension pages (`body { font-family: system-ui; font-size: 75% }`), which
+ * beats anything inside a cascade layer — that's what shrank body text to
+ * 12px. `html body` outranks its plain `body` selector.
+ */
+html body {
+  background-color: var(--page);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  -webkit-font-smoothing: antialiased;
+}
+
+@layer base {
+
+  :focus-visible {
+    outline: 2px solid var(--wave);
+    outline-offset: 2px;
+  }
+}
+
+@utility btn {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+@utility btn-primary {
+    @apply btn bg-wave text-wave-ink hover:brightness-110;
+  }
+
+@utility btn-quiet {
+    @apply btn bg-sunken text-ink hover:bg-line;
+  }
+
+@utility btn-small {
+    @apply px-3 py-1 text-xs;
+  }
+
+@utility icon-btn {
+    @apply inline-flex h-8 w-8 items-center justify-center rounded-full text-muted transition-colors hover:bg-sunken hover:text-ink;
+  }
+
+@utility field {
+    @apply rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink;
+  }
+
+@utility pill {
+    @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-sm font-semibold tabular-nums;
+  }
+
+@utility pill-flow {
+    @apply pill bg-flow-wash text-flow;
+  }
+
+@utility pill-ebb {
+    @apply pill bg-ebb-wash text-ebb;
+  }
+
+@utility section-title {
+    @apply flex items-center gap-2 text-base font-semibold text-ink;
+  }
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

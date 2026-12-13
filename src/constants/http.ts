@@ -1,0 +1,2 @@
+export const HTTP_TOO_MANY_REQUESTS = 429
+export const HTTP_SERVER_ERROR_THRESHOLD = 500

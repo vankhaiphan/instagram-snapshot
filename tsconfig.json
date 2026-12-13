@@ -1,0 +1,17 @@
+{
+  // Type-checking only: Vite does the actual compiling and bundling.
+  "include": ["src/**/*", "src/vite-env.d.ts", "vite.config.ts"],
+  "exclude": ["node_modules", "dist", "**/*.spec.ts"],
+  "compilerOptions": {
+    "strict": true,
+    "noImplicitAny": true,
+    "target": "ES2022",
+    "lib": ["es2022", "dom"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "types": ["vite/client", "chrome", "unplugin-icons/types/vue"],
+    "outDir": "./dist"
+  }
+}

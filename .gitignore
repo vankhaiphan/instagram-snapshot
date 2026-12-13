@@ -1,0 +1,13 @@
+node_modules/
+dist/
+dist-firefox/
+coverage/
+.vite/
+*.log
+.DS_Store
+.env
+.env.*
+stats.html
+
+# Local issue tracker and test notes (real account data: never committed)
+.scratch/

@@ -1,0 +1,47 @@
+{
+  "manifest_version": 3,
+  "default_locale": "en",
+  "name": "__MSG_ext_name__",
+  "description": "__MSG_ext_desc__",
+  "version": "0.1.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxtgpQvPeYalO24AB9XRQ3aTYU36Yy/ntPyEnpTQi9bKgo1IJ6m1ha5EdRwCvshmPfteKUIDtYsZvpCQTSEJMlHhkKn2GEqTeKtgDU+fBPqY81OAabMpYJ8bTSCrzP+noye5eT6Ti2e2hE1M3GA/j5VHHXyvSevudh7t9qpPywVRth3zriDqXk91dh22GaQlll0eoTDfquiEsIQuECOmo4bgMG7hr+2ZSz5DPP2vg/ypudu/XwkWYT95DHhNeDHlOhRcf5MO/a6a5WvdY8JeN7MY8arMCB5rUTfgokZmGyBYJra/vNK+xGefRkUO4y0Q2EEKo5VH/iYz+XxlcdlTU0wIDAQAB",
+  "icons": {
+    "128": "images/icon.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_icon": {
+      "128": "images/icon.png"
+    }
+  },
+  "options_ui": {
+    "page": "dashboard.html",
+    "open_in_tab": true
+  },
+  "background": {
+    "service_worker": "src/background/index.ts",
+    "type": "module"
+  },
+  "host_permissions": [
+    "https://*.instagram.com/*",
+    "https://*.cdninstagram.com/*",
+    "https://*.fbcdn.net/*"
+  ],
+  "content_scripts": [
+    {
+      "js": ["src/content/content.ts"],
+      "matches": ["https://*.instagram.com/*"],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+  "permissions": [
+    "storage",
+    "unlimitedStorage",
+    "alarms",
+    "activeTab",
+    "declarativeNetRequest",
+    "notifications",
+    "downloads"
+  ]
+}
