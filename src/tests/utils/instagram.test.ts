@@ -418,14 +418,31 @@ function profilePage(username: string | null): string {
  */
 function stubPassesAndProfiles(
   subsets: number[][],
-  { gone = [] as number[], throttled = false, unfollowed = [] as number[], searchBroken = false } = {},
+  {
+    gone = [] as number[],
+    throttled = false,
+    unfollowed = [] as number[],
+    searchBroken = false,
+    foundByName = [] as number[],
+  } = {},
 ) {
   const passes = stubPassesReturning(subsets)
   const passFetch = passes.mockFetch.getMockImplementation()!
   const checked: string[] = []
   const searched: string[] = []
+  const searchedByName: string[] = []
+  const listed = new Set(subsets.flat())
   passes.mockFetch.mockImplementation((url: string) => {
     const parsedUrl = new URL(url)
+    const nameQuery = parsedUrl.pathname.includes("/target-uid/") ? parsedUrl.searchParams.get("query") : null
+    if (nameQuery) {
+      // The tracked profile's own list, searched by name: finds the listed ones plus `foundByName`.
+      searchedByName.push(nameQuery)
+      const id = Number(nameQuery.slice(1))
+      const found = !searchBroken && (listed.has(id) || foundByName.includes(id))
+      const body = JSON.stringify({ users: found ? [{ pk: String(id), username: nameQuery }] : [], next_max_id: null })
+      return Promise.resolve(new Response(body, { status: 200 }))
+    }
     const searchedId = parsedUrl.searchParams.has("query") ? parsedUrl.pathname.match(/friendships\/(\d+)\//)?.[1] : undefined
     if (searchedId) {
       // Their own list, searched for the tracked profile: found unless they unfollowed (or the search is broken).
@@ -440,7 +457,7 @@ function stubPassesAndProfiles(
     const exists = !throttled && !gone.includes(Number(profile[1]))
     return Promise.resolve(new Response(profilePage(exists ? `u${profile[1]}` : null), { status: 200 }))
   })
-  return { ...passes, profileChecks: () => checked, searches: () => searched }
+  return { ...passes, profileChecks: () => checked, searches: () => searched, nameSearches: () => searchedByName }
 }
 
 describe("checkProfileExists", () => {
@@ -536,13 +553,16 @@ describe("fetchUsers: reconciling against the previous snapshot and the count", 
   })
 
   it("refuses when the count says some of the missing left but not which ones", async () => {
-    // Count 100 -> 99 (one left), 20 missing: 19 hidden + 1 gone, no telling who.
-    stubPassesReturning([range(1, 80)])
+    // Count 100 -> 99 (one left), 20 missing: 19 hidden + 1 gone, and no check confirms anyone.
+    stubPassesAndProfiles([range(1, 80)])
+    vi.useFakeTimers()
 
-    const error = await fetchUsers("target-uid", "followers", credentials, {
+    const promise = fetchUsers("target-uid", "followers", credentials, {
       targetCount: 99,
       previous: previousOf(range(1, 100), 100),
     }).catch(e => e)
+    await vi.advanceTimersByTimeAsync(120_000)
+    const error = await promise
 
     expect(error.reason).toMatchObject({ kind: "incomplete", fetched: 80, expected: 99 })
   })
@@ -563,6 +583,39 @@ describe("fetchUsers: reconciling against the previous snapshot and the count", 
     expect(users.find(u => u.id === "95")).toMatchObject({ fullName: "User 95" })
     // A control profile before and after, plus the 11 missing.
     expect(profileChecks()).toHaveLength(13)
+  })
+
+  it("resolves it when searching the list by name finds exactly the hidden number (private accounts too)", async () => {
+    // Real case 2026-12-18: the search box finds followers the plain list hides.
+    const { nameSearches, searches, profileChecks } = stubPassesAndProfiles([range(1, 89)], { foundByName: [97] })
+    vi.useFakeTimers()
+
+    const promise = fetchUsers("target-uid", "followers", credentials, {
+      targetCount: 90,
+      previous: previousOf(range(1, 100), 100),
+      username: "tracked",
+    })
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect(sortedIds(await promise)).toEqual([...range(1, 89), 97])
+    // A control before and after, plus the 11 missing; nothing else needed.
+    expect(nameSearches()).toHaveLength(13)
+    expect(searches()).toHaveLength(0)
+    expect(profileChecks()).toHaveLength(0)
+  })
+
+  it("refuses when searching by name finds more than the count leaves room for", async () => {
+    stubPassesAndProfiles([range(1, 89)], { foundByName: [97, 98] })
+    vi.useFakeTimers()
+
+    const promise = fetchUsers("target-uid", "followers", credentials, {
+      targetCount: 90,
+      previous: previousOf(range(1, 100), 100),
+      username: "tracked",
+    }).catch(e => e)
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect((await promise).reason).toMatchObject({ kind: "incomplete", fetched: 89 })
   })
 
   it("resolves it when searching their own lists finds exactly the hidden number still following", async () => {

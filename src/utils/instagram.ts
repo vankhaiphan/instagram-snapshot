@@ -845,15 +845,16 @@ export async function fetchUsers(
 
   /**
    * Some missing people left and `hidden` of them are still counted, but the
-   * list can't say which. Two independent checks can settle it, and both only
-   * ever confirm someone is still counted:
-   * - search for the tracked profile in each missing person's own list (their
-   *   following, for a followers list): found means they still follow;
-   * - load the profile page of the rest: a deactivated account is counted but
-   *   never listed, and has no profile page.
+   * list can't say which. Three checks can settle it, each only ever
+   * confirming that someone is still counted, never that they left:
+   * 1. search the tracked profile's own list for their username, as the web
+   *    app's search box does: it finds people the plain list hides, private
+   *    accounts included (verified 2026-12-18);
+   * 2. search their own list for the tracked profile (public accounts only);
+   * 3. load their profile page: a deactivated account is counted but never
+   *    listed, and has no profile page.
    * When exactly `hidden` are confirmed, those are kept and everyone else
-   * left, private accounts included (their lists can't be searched). Returns
-   * the confirmed ones, or null when that doesn't settle it.
+   * left. Returns the confirmed ones, or null when that doesn't settle it.
    */
   async function settleAmbiguity(
     missing: PreviousListEntry[],
@@ -861,51 +862,82 @@ export async function fetchUsers(
     summary: string,
   ): Promise<PreviousListEntry[] | null> {
     if (missing.length > MAX_PROFILE_CHECKS || missing.some(p => !p.username)) return null
-    const stillThere = (await findInTheirLists(missing, summary)) ?? []
-    if (stillThere.length >= hidden) return stillThere.length === hidden ? stillThere : null
-
-    const gone = await findGoneProfiles(missing.filter(p => !stillThere.includes(p)), summary)
-    if (gone === null) return null
-    return stillThere.length + gone.length === hidden ? [...stillThere, ...gone] : null
+    const confirmed: PreviousListEntry[] = []
+    const steps: Array<(candidates: PreviousListEntry[]) => Promise<PreviousListEntry[] | null>> = [
+      candidates => findInTrackedList(candidates, summary),
+      candidates => findInTheirLists(candidates, summary),
+      candidates => findGoneProfiles(candidates, summary),
+    ]
+    for (const step of steps) {
+      const candidates = missing.filter(p => !confirmed.includes(p))
+      confirmed.push(...((await step(candidates)) ?? []))
+      if (confirmed.length > hidden) return null
+      if (confirmed.length === hidden) return confirmed
+    }
+    return null
   }
 
-  /** Whether the tracked profile shows up in `person`'s own list (null: the search failed). */
-  async function appearsInTheirList(personId: string): Promise<boolean | null> {
-    const theirList: ListKind = kind === "followers" ? "following" : "followers"
-    const query = new URLSearchParams({ count: String(SEARCH_PAGE_SIZE), query: username!, search_surface: "follow_list_page" })
-    const url = `https://www.instagram.com/api/v1/friendships/${personId}/${theirList}/?${query.toString()}`
-    const page = await fetchFollowPage(url, credentials, theirList)
+  /** Runs `found` on a control before and after the candidates; null when the control isn't found both times. */
+  async function confirmEach(
+    candidates: PreviousListEntry[],
+    control: UserNode | undefined,
+    found: (person: Pick<UserNode, "id" | "username">) => Promise<boolean | null>,
+    describe: { what: string, confirmed: string },
+    summary: string,
+  ): Promise<PreviousListEntry[] | null> {
+    if (candidates.length === 0) return []
+    if (!control) return null
+    if ((await found(control)) !== true) {
+      logger.warn(`${summary}: ${describe.what} failed for someone on today's list, so it can't be trusted`)
+      return null
+    }
+    const confirmed: PreviousListEntry[] = []
+    for (const person of candidates) {
+      await wait(PROFILE_CHECK_PAUSE_MS)
+      if ((await found(person)) === true) confirmed.push(person)
+    }
+    await wait(PROFILE_CHECK_PAUSE_MS)
+    if ((await found(control)) !== true) {
+      logger.warn(`${summary}: ${describe.what} stopped working during the checks`)
+      return null
+    }
+    logger.info(`${summary}: ${describe.what}, ${confirmed.length} of ${candidates.length} ${describe.confirmed}`)
+    return confirmed
+  }
+
+  /** Searches `listOwnerId`'s `list` for `query`; whether `wantedId` is among the results (null: the search failed). */
+  async function searchList(listOwnerId: string, list: ListKind, query: string, wantedId: string): Promise<boolean | null> {
+    const params = new URLSearchParams({ count: String(SEARCH_PAGE_SIZE), query, search_surface: "follow_list_page" })
+    const url = `https://www.instagram.com/api/v1/friendships/${listOwnerId}/${list}/?${params.toString()}`
+    const page = await fetchFollowPage(url, credentials, list)
     if (!page.ok) return null
     const parsed = followListResponseSchema.safeParse(page.body)
     if (!parsed.success) return null
-    return (parsed.data.users ?? []).some(entry => toUserNode(entry)?.id === userId)
+    return (parsed.data.users ?? []).some(entry => toUserNode(entry)?.id === wantedId)
   }
 
-  /**
-   * The missing people whose own list still has the tracked profile, or null
-   * when searching can't be trusted (no username, no public control, or the
-   * control — a public account on today's list — isn't found before and after).
-   */
-  async function findInTheirLists(missing: PreviousListEntry[], summary: string): Promise<PreviousListEntry[] | null> {
-    if (!username) return null
-    const control = Array.from(usersById.values()).find(u => !u.isPrivate && !missing.some(p => p.id === u.id))
-    if (!control) return null
-    if ((await appearsInTheirList(control.id)) !== true) {
-      logger.warn(`${summary}: searching a known ${kind === "followers" ? "follower's following" : "followed account's followers"} failed, so searches can't be trusted`)
-      return null
-    }
-    const found: PreviousListEntry[] = []
-    for (const person of missing) {
-      await wait(PROFILE_CHECK_PAUSE_MS)
-      if ((await appearsInTheirList(person.id)) === true) found.push(person)
-    }
-    await wait(PROFILE_CHECK_PAUSE_MS)
-    if ((await appearsInTheirList(control.id)) !== true) {
-      logger.warn(`${summary}: searches stopped working during the checks`)
-      return null
-    }
-    logger.info(`${summary}: searched their own lists, ${found.length} still ${kind === "followers" ? "follow" : "followed"}`)
-    return found
+  function findInTrackedList(candidates: PreviousListEntry[], summary: string): Promise<PreviousListEntry[] | null> {
+    const control = Array.from(usersById.values()).find(u => u.username)
+    return confirmEach(
+      candidates,
+      control,
+      person => searchList(userId, kind, person.username, person.id),
+      { what: `searched the ${kind} list by name`, confirmed: "found" },
+      summary,
+    )
+  }
+
+  function findInTheirLists(candidates: PreviousListEntry[], summary: string): Promise<PreviousListEntry[] | null> {
+    if (!username) return Promise.resolve(null)
+    const theirList: ListKind = kind === "followers" ? "following" : "followers"
+    const control = Array.from(usersById.values()).find(u => !u.isPrivate)
+    return confirmEach(
+      candidates,
+      control,
+      person => searchList(person.id, theirList, username, userId),
+      { what: "searched their own lists", confirmed: `still ${kind === "followers" ? "follow" : "followed"}` },
+      summary,
+    )
   }
 
   /**

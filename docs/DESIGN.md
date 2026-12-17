@@ -99,10 +99,11 @@ Passes stop as soon as `listed ≥ expected`. Then:
 | `missing ≤ hidden` | The count leaves room for all of them | They're kept, with their stored name and avatar; saved |
 | `missing > hidden` | Some of them left, and the list doesn't say which | Read up to 10 passes, then check the missing people's profile pages (below); refused if that doesn't settle it |
 
-**Settling it by asking the missing people's side.** When some of the missing must have left and `hidden` are still counted, two checks run, one per second, at most 30 people. Each check can only *confirm* someone is still counted, never that they left:
+**Settling it with targeted checks.** When some of the missing must have left and `hidden` are still counted, three checks run in order, one request per second, at most 30 people. Each check can only *confirm* someone is still counted, never that they left:
 
-1. **Their own list.** Search each missing person's own following (or followers, for a following list) for the tracked profile, the way the web app's search box does. Found means they still follow. A private account's list can't be searched and comes back empty, which proves nothing. Verified 2026-12-18: found on a public follower, empty on three private ones.
-2. **Their profile page**, for those the search didn't find. A deactivated account stays in the count but is never listed, and its page has no `og:description` (Instagram answers HTTP 200 either way).
+1. **The tracked list, searched by name.** Search the tracked profile's own followers (or following) for each missing person's username, the way the web app's search box does. It finds people the plain list hides, private accounts included. Verified 2026-12-18: 6 of 6 listed followers found (4 private), 0 results for a non-follower.
+2. **Their own list.** Search each missing person's own following (or followers, for a following list) for the tracked profile, the way the web app's search box does. Found means they still follow. A private account's list can't be searched and comes back empty, which proves nothing. Verified 2026-12-18: found on a public follower, empty on three private ones.
+3. **Their profile page**, for those no search found. A deactivated account stays in the count but is never listed, and its page has no `og:description` (Instagram answers HTTP 200 either way).
 
 If exactly `hidden` are confirmed, those are kept and everyone else is recorded as left, private accounts included: the count leaves no room for them. Any other number refuses. Each check runs a control before and after (someone on today's list: a public one for the search, any for the page), because a throttled answer looks like "not found" too. If the search control fails, only the profile pages are used. Residual risk: someone who renamed their account and also unfollowed looks deactivated. They're kept only if the total still matches exactly.
 
