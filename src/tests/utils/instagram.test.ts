@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises"
 import path from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
+  checkProfileExists,
   collectCredentials,
   findAppId,
   findCsrfToken,
@@ -402,6 +403,49 @@ const membersOf = (ids: number[]) =>
 const previousOf = (ids: number[], profileCount: number | null) => ({ members: membersOf(ids), profileCount })
 const sortedIds = (users: { id: string }[]) => users.map(u => Number(u.id)).sort((a, b) => a - b)
 
+/** A profile page as Instagram serves it: an og:description naming the profile, or none when it doesn't exist. */
+function profilePage(username: string | null): string {
+  const meta = username
+    ? `<meta property="og:description" content="1 Followers, 1 Following, 1 Posts - See Instagram photos and videos from X (&#064;${username})" />`
+    : ""
+  return `<html><head>${meta}</head><body></body></html>`
+}
+
+/**
+ * Passes like `stubPassesReturning`; a profile page `/u<id>/` exists unless its
+ * id is in `gone`. With `throttled`, every profile page comes back without an
+ * og:description, as Instagram's soft throttle does.
+ */
+function stubPassesAndProfiles(subsets: number[][], { gone = [] as number[], throttled = false } = {}) {
+  const passes = stubPassesReturning(subsets)
+  const passFetch = passes.mockFetch.getMockImplementation()!
+  const checked: string[] = []
+  passes.mockFetch.mockImplementation((url: string) => {
+    const profile = new URL(url).pathname.match(/^\/u(\d+)\/$/)
+    if (!profile) return passFetch(url)
+    checked.push(profile[1])
+    const exists = !throttled && !gone.includes(Number(profile[1]))
+    return Promise.resolve(new Response(profilePage(exists ? `u${profile[1]}` : null), { status: 200 }))
+  })
+  return { ...passes, profileChecks: () => checked }
+}
+
+describe("checkProfileExists", () => {
+  it("tells an existing profile, a missing one and an answer for another profile apart", async () => {
+    vi.stubGlobal("fetch", vi.fn((url: string) => {
+      const name = new URL(url).pathname.replaceAll("/", "")
+      if (name === "other") return Promise.resolve(new Response(profilePage("someone_else"), { status: 200 }))
+      if (name === "notfound") return Promise.resolve(new Response("", { status: 404 }))
+      return Promise.resolve(new Response(profilePage(name === "alive" ? "alive" : null), { status: 200 }))
+    }))
+
+    await expect(checkProfileExists("alive")).resolves.toBe("exists")
+    await expect(checkProfileExists("deactivated")).resolves.toBe("gone")
+    await expect(checkProfileExists("notfound")).resolves.toBe("gone")
+    await expect(checkProfileExists("other")).resolves.toBe("unknown")
+  })
+})
+
 describe("fetchUsers: reconciling against the previous snapshot and the count", () => {
   it("keeps previously-seen people Instagram hid today when the count hasn't changed", async () => {
     // Real case 2026-12-13: count unchanged at 564, previous list 563, passes
@@ -488,6 +532,51 @@ describe("fetchUsers: reconciling against the previous snapshot and the count", 
     }).catch(e => e)
 
     expect(error.reason).toMatchObject({ kind: "incomplete", fetched: 80, expected: 99 })
+  })
+
+  it("resolves it when exactly the hidden number of missing people no longer have a profile (deactivated)", async () => {
+    // Real case 2026-12-18: count 179 -> 169, 168 listed after 10 passes, 12 missing, room for 1.
+    const { profileChecks } = stubPassesAndProfiles([range(1, 89)], { gone: [95] })
+    vi.useFakeTimers()
+
+    const promise = fetchUsers("target-uid", "followers", credentials, {
+      targetCount: 90,
+      previous: previousOf(range(1, 100), 100),
+    })
+    await vi.advanceTimersByTimeAsync(60_000)
+    const users = await promise
+
+    expect(sortedIds(users)).toEqual([...range(1, 89), 95])
+    expect(users.find(u => u.id === "95")).toMatchObject({ fullName: "User 95" })
+    // A control profile before and after, plus the 11 missing.
+    expect(profileChecks()).toHaveLength(13)
+  })
+
+  it("refuses when the number of gone profiles doesn't match the hidden number", async () => {
+    stubPassesAndProfiles([range(1, 89)], { gone: [95, 96] })
+    vi.useFakeTimers()
+
+    const promise = fetchUsers("target-uid", "followers", credentials, {
+      targetCount: 90,
+      previous: previousOf(range(1, 100), 100),
+    }).catch(e => e)
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect((await promise).reason).toMatchObject({ kind: "incomplete", fetched: 89, expected: 90 })
+  })
+
+  it("refuses without checking anyone when a profile known to exist doesn't load (throttled)", async () => {
+    const { profileChecks } = stubPassesAndProfiles([range(1, 89)], { gone: [95], throttled: true })
+    vi.useFakeTimers()
+
+    const promise = fetchUsers("target-uid", "followers", credentials, {
+      targetCount: 90,
+      previous: previousOf(range(1, 100), 100),
+    }).catch(e => e)
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect((await promise).reason).toMatchObject({ kind: "incomplete", fetched: 89 })
+    expect(profileChecks()).toHaveLength(1)
   })
 
   it("keeps reading past 4 passes when the count says someone left, until it can tell who", async () => {

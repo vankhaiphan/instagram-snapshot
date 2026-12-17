@@ -42,6 +42,11 @@ const PASSES_BEFORE_CARRYING = 4
 const CARRY_LIMIT_RATIO = 0.2
 /** Share of the count that may be absent from a list that is still saved. */
 const ALLOWED_SHORTFALL_RATIO = 0.02
+/** An ambiguous run checks at most this many missing people's profile pages before giving up. */
+const MAX_PROFILE_CHECKS = 30
+/** Pause between profile-page checks, to stay at a human pace. */
+const PROFILE_CHECK_PAUSE_MS = 1000
+const HTTP_NOT_FOUND = 404
 /**
  * A bigger gap is still accepted once the union has converged (passes stopped
  * adding anyone and no page failed): some counted accounts never show up in
@@ -450,6 +455,28 @@ export function parseProfileCounts(html: string, username: string): UserCounts {
   return { followers: parseExactCount(match[1]), following: parseExactCount(match[2]) }
 }
 
+export type ProfileState = "exists" | "gone" | "unknown"
+
+/**
+ * Whether a profile still exists. Instagram answers HTTP 200 either way
+ * (verified 2026-12-18): an existing profile's page carries an og:description
+ * naming it, a missing one (deactivated, deleted or renamed) carries none.
+ * A throttled answer carries none either, so a "gone" only means something
+ * next to a control profile known to exist that came back "exists".
+ */
+export async function checkProfileExists(username: string): Promise<ProfileState> {
+  try {
+    const page = await fetchWithRetry(profilePageUrl(username), { credentials: "include" }, PROFILE_PAGE_RETRY)
+    if (page.status === HTTP_NOT_FOUND) return "gone"
+    if (!page.ok) return "unknown"
+    const description = findMetaContent(await page.text(), "og:description")
+    if (description === null) return "gone"
+    return description.toLowerCase().includes(`(@${username.toLowerCase()})`) ? "exists" : "unknown"
+  } catch {
+    return "unknown"
+  }
+}
+
 /** Newest source: the counts in the public profile page's og:description. */
 async function fetchCountsFromProfilePage(username: string): Promise<UserCounts> {
   let html: string
@@ -812,6 +839,47 @@ export async function fetchUsers(
     throw new InstagramFetchError(lastFailure)
   }
 
+  /**
+   * Some missing people left and `hidden` of them are still counted, but the
+   * list can't say which. A deactivated account is counted and never listed,
+   * so when exactly `hidden` of the missing have no profile page any more,
+   * those are the hidden ones and the rest left. Returns them, or null when
+   * that doesn't settle it (too many to check, a check failed, a control
+   * profile didn't load, or the number of gone profiles isn't `hidden`).
+   */
+  async function findGoneProfiles(
+    missing: PreviousListEntry[],
+    hidden: number,
+    summary: string,
+  ): Promise<PreviousListEntry[] | null> {
+    if (missing.length > MAX_PROFILE_CHECKS || missing.some(p => !p.username)) return null
+    const control = Array.from(usersById.values()).find(u => u.username)
+    if (!control) return null
+    const controlAnswers = async (): Promise<boolean> => (await checkProfileExists(control.username)) === "exists"
+
+    if (!(await controlAnswers())) {
+      logger.warn(`${summary}: a profile known to exist didn't load, so profile checks can't be trusted`)
+      return null
+    }
+    const gone: PreviousListEntry[] = []
+    for (const person of missing) {
+      await wait(PROFILE_CHECK_PAUSE_MS)
+      const state = await checkProfileExists(person.username)
+      if (state === "unknown") {
+        logger.warn(`${summary}: the profile check for one of them failed`)
+        return null
+      }
+      if (state === "gone") gone.push(person)
+    }
+    await wait(PROFILE_CHECK_PAUSE_MS)
+    if (!(await controlAnswers())) {
+      logger.warn(`${summary}: a profile known to exist stopped loading during the checks`)
+      return null
+    }
+    logger.info(`${summary}: checked their profiles, ${gone.length} no longer exist`)
+    return gone.length === hidden ? gone : null
+  }
+
   const incomplete = (): InstagramFetchError => new InstagramFetchError({
     kind: "incomplete",
     list: kind,
@@ -835,11 +903,22 @@ export async function fetchUsers(
       throw incomplete()
     }
     if (missing.length > hidden) {
-      logger.warn(
-        `${summary}, but the count only leaves room for ${hidden}: ${missing.length - hidden} of them left `
-        + "and the list doesn't say which — refusing rather than guessing",
+      const gone = await findGoneProfiles(missing, hidden, summary)
+      if (gone === null) {
+        logger.warn(
+          `${summary}, but the count only leaves room for ${hidden}: ${missing.length - hidden} of them left `
+          + "and the list doesn't say which — refusing rather than guessing",
+        )
+        throw incomplete()
+      }
+      for (const p of gone) {
+        usersById.set(p.id, { ...p, isPrivate: false, isVerified: false })
+      }
+      logger.info(
+        `${summary}: kept the ${gone.length} whose profile no longer exists (counted, never listed); `
+        + `the other ${missing.length - gone.length} left`,
       )
-      throw incomplete()
+      return Array.from(usersById.values())
     }
     if (missing.length > maxCarry) {
       logger.warn(`${summary}: more than the ${maxCarry} that may be carried forward — refusing`)

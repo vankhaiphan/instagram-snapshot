@@ -97,7 +97,9 @@ Passes stop as soon as `listed ≥ expected`. Then:
 |---|---|---|
 | `hidden ≤ 0` | Nobody is hidden | The missing left; saved |
 | `missing ≤ hidden` | The count leaves room for all of them | They're kept, with their stored name and avatar; saved |
-| `missing > hidden` | Some of them left, and nothing says which | Refused (after reading up to 10 passes to try to resolve it) |
+| `missing > hidden` | Some of them left, and the list doesn't say which | Read up to 10 passes, then check the missing people's profile pages (below); refused if that doesn't settle it |
+
+**Profile checks.** A deactivated account stays in the count but is never listed. So when some of the missing must have left and `hidden` are still counted, each missing person's profile page is loaded, one per second, at most 30. Instagram answers HTTP 200 either way: an existing profile's page has an `og:description` naming it, a missing one has none. If exactly `hidden` of them no longer exist, those are kept and the rest are recorded as left. Anything else refuses: a check that fails, a different number of gone profiles, or a control profile (someone on today's list) that doesn't load before and after the checks. The control check exists because a throttled page lacks `og:description` too. Residual risk: someone who renamed their account *and* unfollowed looks gone. They're kept only if the number of gone profiles still matches exactly.
 
 **Also refused:**
 - A page failed.
