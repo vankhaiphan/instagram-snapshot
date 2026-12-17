@@ -681,6 +681,59 @@ describe("fetchUsers: reconciling against the previous snapshot and the count", 
     expect(searches()).toHaveLength(1)
   })
 
+  it("asks the person when the checks can't settle it, and keeps whoever they say is still there", async () => {
+    stubPassesAndProfiles([range(1, 89)])
+    const askWhoStayed = vi.fn().mockResolvedValue(["97"])
+    vi.useFakeTimers()
+
+    const promise = fetchUsers("target-uid", "followers", credentials, {
+      targetCount: 90,
+      previous: previousOf(range(1, 100), 100),
+      askWhoStayed,
+    })
+    await vi.advanceTimersByTimeAsync(120_000)
+
+    expect(sortedIds(await promise)).toEqual([...range(1, 89), 97])
+    expect(askWhoStayed).toHaveBeenCalledWith(expect.objectContaining({
+      list: "followers",
+      maxStillThere: 1,
+      minStillThere: 0,
+    }))
+    expect(askWhoStayed.mock.calls[0][0].candidates.map((p: { id: string }) => p.id)).toEqual(range(90, 100).map(String))
+  })
+
+  it("accepts an answer that nobody missing is still there (the hidden one is new)", async () => {
+    stubPassesAndProfiles([range(1, 89)])
+    vi.useFakeTimers()
+
+    const promise = fetchUsers("target-uid", "followers", credentials, {
+      targetCount: 90,
+      previous: previousOf(range(1, 100), 100),
+      askWhoStayed: () => Promise.resolve([]),
+    })
+    await vi.advanceTimersByTimeAsync(120_000)
+
+    expect(sortedIds(await promise)).toEqual(range(1, 89))
+  })
+
+  it.each([
+    ["more than the count leaves room for", ["97", "98"]],
+    ["someone who isn't missing", ["5"]],
+    ["nothing (cancelled)", null],
+  ])("refuses when the person's answer is %s", async (_label, answer) => {
+    stubPassesAndProfiles([range(1, 89)])
+    vi.useFakeTimers()
+
+    const promise = fetchUsers("target-uid", "followers", credentials, {
+      targetCount: 90,
+      previous: previousOf(range(1, 100), 100),
+      askWhoStayed: () => Promise.resolve(answer),
+    }).catch(e => e)
+    await vi.advanceTimersByTimeAsync(120_000)
+
+    expect((await promise).reason).toMatchObject({ kind: "incomplete", fetched: 89 })
+  })
+
   it("refuses when the number of gone profiles doesn't match the hidden number", async () => {
     stubPassesAndProfiles([range(1, 89)], { gone: [95, 96] })
     vi.useFakeTimers()

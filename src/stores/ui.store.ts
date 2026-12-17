@@ -1,4 +1,5 @@
 import { defineStore } from "pinia"
+import type { WhoStayedQuestion } from "../utils/instagram"
 
 export type NotifyType = "success" | "error" | "info"
 
@@ -12,7 +13,12 @@ interface UIState {
   notifyMessage: string
   notifyType: NotifyType
   notifyTimeoutId: ReturnType<typeof setTimeout> | null
+  /** The open "who is still there?" question, if a snapshot is waiting on one. */
+  question: (WhoStayedQuestion & { username: string }) | null
 }
+
+/** Settles the open question's promise. Kept outside the state: a function isn't reactive data. */
+let settleQuestion: ((answer: string[] | null) => void) | null = null
 
 const idleProgress = (): UIState["progress"] => ({ target: "", loaded: 0 })
 
@@ -32,6 +38,7 @@ export const useUIStore = defineStore("ui", {
     notifyMessage: "",
     notifyType: "info",
     notifyTimeoutId: null,
+    question: null,
   }),
   actions: {
     /** Turning loading off also clears the progress figures. */
@@ -52,6 +59,25 @@ export const useUIStore = defineStore("ui", {
       this.notifyTimeoutId = setTimeout(() => {
         this.hideNotification()
       }, duration)
+    },
+
+    /**
+     * Opens the question and resolves with the ids picked as still there, or
+     * null when the person cancels. A question still open is cancelled first.
+     */
+    askWhoStayed(question: WhoStayedQuestion, username: string): Promise<string[] | null> {
+      settleQuestion?.(null)
+      this.question = { ...question, username }
+      return new Promise((resolve) => {
+        settleQuestion = resolve
+      })
+    },
+
+    answerQuestion(answer: string[] | null) {
+      const settle = settleQuestion
+      settleQuestion = null
+      this.question = null
+      settle?.(answer)
     },
 
     hideNotification() {

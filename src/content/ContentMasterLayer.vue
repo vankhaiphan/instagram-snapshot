@@ -3,10 +3,11 @@ import { computed } from "vue"
 import { storeToRefs } from "pinia"
 import { useI18n } from "vue-i18n"
 import { useUIStore, type NotifyType } from "../stores/ui.store"
+import WhoStayedDialog from "./WhoStayedDialog.vue"
 
 // Root of the overlay drawn over instagram.com: a snapshot progress card and one toast.
 const ui = useUIStore()
-const { loading, progress, isNotifyVisible, notifyMessage, notifyType } = storeToRefs(ui)
+const { loading, progress, isNotifyVisible, notifyMessage, notifyType, question } = storeToRefs(ui)
 const { t } = useI18n()
 
 const toastTone: Record<NotifyType, string> = {
@@ -23,7 +24,7 @@ const dismissToast = () => ui.hideNotification()
   <div class="fixed inset-0 flex flex-col items-center gap-3 pt-10">
     <Transition name="isnap-overlay">
       <div
-        v-if="loading"
+        v-if="loading && !question"
         class="pointer-events-auto rounded-2xl border border-line bg-surface px-6 py-4 text-center font-sans text-ink shadow-xl"
         role="status"
       >
@@ -57,6 +58,8 @@ const dismissToast = () => ui.hideNotification()
         </button>
       </div>
     </Transition>
+
+    <WhoStayedDialog />
   </div>
 </template>
 

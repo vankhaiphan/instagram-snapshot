@@ -46,6 +46,20 @@ const en = {
         following: "following",
       },
     },
+    who_stayed: {
+      title: "Who is still in {username}'s {list}?",
+      explain: "Instagram's list doesn't say who left. {count} people from the last snapshot are missing, and the profile count leaves room for at most {max} of them to still be there.",
+      how_to_check: {
+        followers: "Check each one in the Instagram app (if you're logged in as {username}, their profile shows \"Follows you\"), then tick everyone who still follows. Everyone unticked is recorded as having left.",
+        following: "Check each one in the Instagram app ({username}'s following list, or their profile's follow button), then tick everyone still followed. Everyone unticked is recorded as unfollowed.",
+      },
+      open_profile: "Open profile",
+      summary: "{stayed} still there, {left} left.",
+      too_many: "Tick at most {max}: the profile count has no room for more.",
+      too_few: "Tick at least {min}: the profile count says that many are still there.",
+      save: "Save snapshot",
+      cancel: "Save nothing",
+    },
   },
   dashboard: {
     main: {

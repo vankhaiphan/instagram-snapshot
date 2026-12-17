@@ -70,4 +70,27 @@ describe("useUIStore", () => {
     expect(store.isNotifyVisible).toBe(false)
     vi.useRealTimers()
   })
+
+  it("askWhoStayed opens a question that answerQuestion settles and closes", async () => {
+    const store = useUIStore()
+    const question = { list: "followers" as const, candidates: [], maxStillThere: 1, minStillThere: 0 }
+
+    const answer = store.askWhoStayed(question, "tracked")
+    expect(store.question).toMatchObject({ username: "tracked", maxStillThere: 1 })
+
+    store.answerQuestion(["42"])
+    await expect(answer).resolves.toEqual(["42"])
+    expect(store.question).toBeNull()
+  })
+
+  it("a new question cancels one still open", async () => {
+    const store = useUIStore()
+    const question = { list: "followers" as const, candidates: [], maxStillThere: 1, minStillThere: 0 }
+
+    const first = store.askWhoStayed(question, "a")
+    store.askWhoStayed(question, "b")
+
+    await expect(first).resolves.toBeNull()
+    expect(store.question?.username).toBe("b")
+  })
 })

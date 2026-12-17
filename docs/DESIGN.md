@@ -107,6 +107,8 @@ Passes stop as soon as `listed ≥ expected`. Then:
 
 If exactly `hidden` are confirmed, those are kept and everyone else is recorded as left, private accounts included: the count leaves no room for them. Any other number refuses. Each check runs a control before and after (someone on today's list: a public one for the search, any for the page), because a throttled answer looks like "not found" too. If the search control fails, only the profile pages are used. Residual risk: someone who renamed their account and also unfollowed looks deactivated. They're kept only if the total still matches exactly.
 
+**Asking the person, as a last resort.** When none of the checks settles it on a manual snapshot, the overlay lists the missing people (at most 50) with a link to each profile and asks which are still there. The person checks in the Instagram app (logged in as the tracked account, a follower's profile says "Follows you") and ticks them. The answer is held to the same arithmetic: at most `hidden` ticked, and at least `hidden` minus the unseen allowance, since the unticked rest of `hidden` must be counted people never listed. "Save nothing" refuses. A scheduled run has nobody to ask, so it refuses. This trades the "never guessed" rule for "never guessed by the extension": what's saved is what the person checked.
+
 **Also refused:**
 - A page failed.
 - More than 20% of the count would have to be kept.

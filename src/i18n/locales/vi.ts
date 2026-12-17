@@ -48,6 +48,20 @@ const vi = {
         following: "đang theo dõi",
       },
     },
+    who_stayed: {
+      title: "Ai vẫn còn trong danh sách {list} của {username}?",
+      explain: "Danh sách của Instagram không cho biết ai đã rời đi. {count} người từ lần chụp trước đang vắng mặt, và số trên profile chỉ chừa chỗ cho tối đa {max} người trong số đó.",
+      how_to_check: {
+        followers: "Hãy kiểm tra từng người trong app Instagram (nếu bạn đăng nhập bằng {username}, profile của họ sẽ hiện \"Theo dõi bạn\"), rồi đánh dấu những ai vẫn đang theo dõi. Người không được đánh dấu sẽ được ghi là đã rời đi.",
+        following: "Hãy kiểm tra từng người trong app Instagram (danh sách đang theo dõi của {username}, hoặc nút theo dõi trên profile họ), rồi đánh dấu những ai vẫn được theo dõi. Người không được đánh dấu sẽ được ghi là đã bỏ theo dõi.",
+      },
+      open_profile: "Mở profile",
+      summary: "{stayed} người còn lại, {left} người rời đi.",
+      too_many: "Chỉ đánh dấu tối đa {max}: số trên profile không chừa chỗ cho nhiều hơn.",
+      too_few: "Hãy đánh dấu ít nhất {min}: số trên profile cho thấy vẫn còn ngần ấy người.",
+      save: "Lưu dữ liệu",
+      cancel: "Không lưu",
+    },
   },
   dashboard: {
     main: {

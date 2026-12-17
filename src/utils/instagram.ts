@@ -44,6 +44,8 @@ const CARRY_LIMIT_RATIO = 0.2
 const ALLOWED_SHORTFALL_RATIO = 0.02
 /** An ambiguous run checks at most this many missing people's profile pages before giving up. */
 const MAX_PROFILE_CHECKS = 30
+/** More missing people than this is a broken fetch, not something to ask about one by one. */
+const MAX_ASKED = 50
 /** Page size the web app's follow-list search box uses. */
 const SEARCH_PAGE_SIZE = 12
 /** Pause between profile-page checks, to stay at a human pace. */
@@ -671,6 +673,20 @@ export interface PreviousList {
   profileCount: number | null
 }
 
+/** What an ambiguous run asks the person taking the snapshot. */
+export interface WhoStayedQuestion {
+  list: "followers" | "following"
+  /** Everyone on the previous snapshot that today's list doesn't have. */
+  candidates: readonly PreviousListEntry[]
+  /** The count leaves room for at most this many of them to still be there. */
+  maxStillThere: number
+  /** And at least this many: fewer would leave more counted people unlisted than a list may have. */
+  minStillThere: number
+}
+
+/** Ids of the candidates the person says are still there, or null to save nothing. */
+export type AskWhoStayed = (question: WhoStayedQuestion) => Promise<string[] | null>
+
 export interface FetchUsersOptions {
   /** Known follower/following count, if available — enables parallel streams and an early stop. */
   targetCount?: number | null
@@ -678,6 +694,11 @@ export interface FetchUsersOptions {
   previous?: PreviousList | null
   /** The tracked profile's username: lets an ambiguous run look itself up in the missing people's own lists. */
   username?: string | null
+  /**
+   * Asked when the checks can't tell which missing people left. Only a manual
+   * snapshot passes one: a scheduled run has nobody to ask, so it refuses.
+   */
+  askWhoStayed?: AskWhoStayed | null
   onProgress?: (loadedCount: number) => void
 }
 
@@ -706,7 +727,7 @@ export async function fetchUsers(
   credentials: InstagramCredentials,
   options: FetchUsersOptions = {},
 ): Promise<UserNode[]> {
-  const { targetCount = null, previous = null, username = null, onProgress } = options
+  const { targetCount = null, previous = null, username = null, askWhoStayed = null, onProgress } = options
   const hasTarget = targetCount != null && targetCount > 0
   const previousMembers = previous?.members ?? []
   const hasPreviousList = hasTarget && previousMembers.length > 0
@@ -877,6 +898,36 @@ export async function fetchUsers(
     return null
   }
 
+  /**
+   * Last resort for a manual snapshot: the person taking it checks in the app
+   * and says who is still there. Their answer is held to the same arithmetic:
+   * at most `hidden` stay, and the rest of `hidden` (counted people never
+   * listed, likely new) must fit the unseen allowance.
+   */
+  async function askThePerson(
+    missing: PreviousListEntry[],
+    hidden: number,
+    maxUnseen: number,
+    summary: string,
+  ): Promise<PreviousListEntry[] | null> {
+    if (!askWhoStayed || missing.length > MAX_ASKED) return null
+    const minStillThere = Math.max(0, hidden - maxUnseen)
+    logger.info(`${summary}: the checks couldn't settle it, asking who is still there`)
+    const answer = await askWhoStayed({ list: kind, candidates: missing, maxStillThere: hidden, minStillThere })
+    if (answer === null) {
+      logger.info(`${summary}: not answered`)
+      return null
+    }
+    const picked = missing.filter(p => answer.includes(p.id))
+    const fits = picked.length === new Set(answer).size && picked.length <= hidden && picked.length >= minStillThere
+    if (!fits || picked.some(p => !p.username)) {
+      logger.warn(`${summary}: the answer (${answer.length} still there) doesn't fit the count`)
+      return null
+    }
+    logger.info(`${summary}: confirmed by hand, ${picked.length} still there`)
+    return picked
+  }
+
   /** Runs `found` on a control before and after the candidates; null when the control isn't found both times. */
   async function confirmEach(
     candidates: PreviousListEntry[],
@@ -998,6 +1049,7 @@ export async function fetchUsers(
     }
     if (missing.length > hidden) {
       const confirmed = await settleAmbiguity(missing, hidden, summary)
+        ?? await askThePerson(missing, hidden, maxUnseen, summary)
       if (confirmed === null) {
         logger.warn(
           `${summary}, but the count only leaves room for ${hidden}: ${missing.length - hidden} of them left `

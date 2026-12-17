@@ -86,6 +86,7 @@ export async function takeSnapshot(payload: TakeSnapshotPayload, uiStore?: UISto
         targetCount: counts[kind],
         previous: previous?.[kind] ?? null,
         username,
+        askWhoStayed: uiStore ? question => uiStore.askWhoStayed(question, username) : null,
         onProgress: loaded => uiStore?.setLoadingProgress(loaded, kind),
       })
     }
