@@ -99,7 +99,12 @@ Passes stop as soon as `listed ≥ expected`. Then:
 | `missing ≤ hidden` | The count leaves room for all of them | They're kept, with their stored name and avatar; saved |
 | `missing > hidden` | Some of them left, and the list doesn't say which | Read up to 10 passes, then check the missing people's profile pages (below); refused if that doesn't settle it |
 
-**Profile checks.** A deactivated account stays in the count but is never listed. So when some of the missing must have left and `hidden` are still counted, each missing person's profile page is loaded, one per second, at most 30. Instagram answers HTTP 200 either way: an existing profile's page has an `og:description` naming it, a missing one has none. If exactly `hidden` of them no longer exist, those are kept and the rest are recorded as left. Anything else refuses: a check that fails, a different number of gone profiles, or a control profile (someone on today's list) that doesn't load before and after the checks. The control check exists because a throttled page lacks `og:description` too. Residual risk: someone who renamed their account *and* unfollowed looks gone. They're kept only if the number of gone profiles still matches exactly.
+**Settling it by asking the missing people's side.** When some of the missing must have left and `hidden` are still counted, two checks run, one per second, at most 30 people. Each check can only *confirm* someone is still counted, never that they left:
+
+1. **Their own list.** Search each missing person's own following (or followers, for a following list) for the tracked profile, the way the web app's search box does. Found means they still follow. A private account's list can't be searched and comes back empty, which proves nothing. Verified 2026-12-18: found on a public follower, empty on three private ones.
+2. **Their profile page**, for those the search didn't find. A deactivated account stays in the count but is never listed, and its page has no `og:description` (Instagram answers HTTP 200 either way).
+
+If exactly `hidden` are confirmed, those are kept and everyone else is recorded as left, private accounts included: the count leaves no room for them. Any other number refuses. Each check runs a control before and after (someone on today's list: a public one for the search, any for the page), because a throttled answer looks like "not found" too. If the search control fails, only the profile pages are used. Residual risk: someone who renamed their account and also unfollowed looks deactivated. They're kept only if the total still matches exactly.
 
 **Also refused:**
 - A page failed.

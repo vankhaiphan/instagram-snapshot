@@ -68,10 +68,12 @@ describe("runDueCrons", () => {
     expect(mockFetchUsers).toHaveBeenCalledWith("u1", "followers", credentials, {
       targetCount: 10,
       previous: { members: [{ id: "f1", username: "fan" }], profileCount: 9 },
+      username: "alice",
     })
     expect(mockFetchUsers).toHaveBeenCalledWith("u1", "following", credentials, {
       targetCount: 5,
       previous: { members: [{ id: "g1", username: "idol" }], profileCount: 5 },
+      username: "alice",
     })
     expect(mockDb.saveSnapshot).toHaveBeenCalledWith("u1", expect.any(Number), [], [], { followers: 10, following: 5 })
     expect(mockDb.updateCronRunState).toHaveBeenCalledWith("u1", {

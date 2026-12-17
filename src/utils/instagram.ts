@@ -44,6 +44,8 @@ const CARRY_LIMIT_RATIO = 0.2
 const ALLOWED_SHORTFALL_RATIO = 0.02
 /** An ambiguous run checks at most this many missing people's profile pages before giving up. */
 const MAX_PROFILE_CHECKS = 30
+/** Page size the web app's follow-list search box uses. */
+const SEARCH_PAGE_SIZE = 12
 /** Pause between profile-page checks, to stay at a human pace. */
 const PROFILE_CHECK_PAUSE_MS = 1000
 const HTTP_NOT_FOUND = 404
@@ -674,6 +676,8 @@ export interface FetchUsersOptions {
   targetCount?: number | null
   /** The previous snapshot's list, to tell people who left from people Instagram hid today. */
   previous?: PreviousList | null
+  /** The tracked profile's username: lets an ambiguous run look itself up in the missing people's own lists. */
+  username?: string | null
   onProgress?: (loadedCount: number) => void
 }
 
@@ -702,7 +706,7 @@ export async function fetchUsers(
   credentials: InstagramCredentials,
   options: FetchUsersOptions = {},
 ): Promise<UserNode[]> {
-  const { targetCount = null, previous = null, onProgress } = options
+  const { targetCount = null, previous = null, username = null, onProgress } = options
   const hasTarget = targetCount != null && targetCount > 0
   const previousMembers = previous?.members ?? []
   const hasPreviousList = hasTarget && previousMembers.length > 0
@@ -841,18 +845,76 @@ export async function fetchUsers(
 
   /**
    * Some missing people left and `hidden` of them are still counted, but the
-   * list can't say which. A deactivated account is counted and never listed,
-   * so when exactly `hidden` of the missing have no profile page any more,
-   * those are the hidden ones and the rest left. Returns them, or null when
-   * that doesn't settle it (too many to check, a check failed, a control
-   * profile didn't load, or the number of gone profiles isn't `hidden`).
+   * list can't say which. Two independent checks can settle it, and both only
+   * ever confirm someone is still counted:
+   * - search for the tracked profile in each missing person's own list (their
+   *   following, for a followers list): found means they still follow;
+   * - load the profile page of the rest: a deactivated account is counted but
+   *   never listed, and has no profile page.
+   * When exactly `hidden` are confirmed, those are kept and everyone else
+   * left, private accounts included (their lists can't be searched). Returns
+   * the confirmed ones, or null when that doesn't settle it.
    */
-  async function findGoneProfiles(
+  async function settleAmbiguity(
     missing: PreviousListEntry[],
     hidden: number,
     summary: string,
   ): Promise<PreviousListEntry[] | null> {
     if (missing.length > MAX_PROFILE_CHECKS || missing.some(p => !p.username)) return null
+    const stillThere = (await findInTheirLists(missing, summary)) ?? []
+    if (stillThere.length >= hidden) return stillThere.length === hidden ? stillThere : null
+
+    const gone = await findGoneProfiles(missing.filter(p => !stillThere.includes(p)), summary)
+    if (gone === null) return null
+    return stillThere.length + gone.length === hidden ? [...stillThere, ...gone] : null
+  }
+
+  /** Whether the tracked profile shows up in `person`'s own list (null: the search failed). */
+  async function appearsInTheirList(personId: string): Promise<boolean | null> {
+    const theirList: ListKind = kind === "followers" ? "following" : "followers"
+    const query = new URLSearchParams({ count: String(SEARCH_PAGE_SIZE), query: username!, search_surface: "follow_list_page" })
+    const url = `https://www.instagram.com/api/v1/friendships/${personId}/${theirList}/?${query.toString()}`
+    const page = await fetchFollowPage(url, credentials, theirList)
+    if (!page.ok) return null
+    const parsed = followListResponseSchema.safeParse(page.body)
+    if (!parsed.success) return null
+    return (parsed.data.users ?? []).some(entry => toUserNode(entry)?.id === userId)
+  }
+
+  /**
+   * The missing people whose own list still has the tracked profile, or null
+   * when searching can't be trusted (no username, no public control, or the
+   * control — a public account on today's list — isn't found before and after).
+   */
+  async function findInTheirLists(missing: PreviousListEntry[], summary: string): Promise<PreviousListEntry[] | null> {
+    if (!username) return null
+    const control = Array.from(usersById.values()).find(u => !u.isPrivate && !missing.some(p => p.id === u.id))
+    if (!control) return null
+    if ((await appearsInTheirList(control.id)) !== true) {
+      logger.warn(`${summary}: searching a known ${kind === "followers" ? "follower's following" : "followed account's followers"} failed, so searches can't be trusted`)
+      return null
+    }
+    const found: PreviousListEntry[] = []
+    for (const person of missing) {
+      await wait(PROFILE_CHECK_PAUSE_MS)
+      if ((await appearsInTheirList(person.id)) === true) found.push(person)
+    }
+    await wait(PROFILE_CHECK_PAUSE_MS)
+    if ((await appearsInTheirList(control.id)) !== true) {
+      logger.warn(`${summary}: searches stopped working during the checks`)
+      return null
+    }
+    logger.info(`${summary}: searched their own lists, ${found.length} still ${kind === "followers" ? "follow" : "followed"}`)
+    return found
+  }
+
+  /**
+   * Which of `candidates` no longer have a profile page, or null when a check
+   * failed or a control profile (someone on today's list) didn't load before
+   * and after: a throttled page lacks og:description too.
+   */
+  async function findGoneProfiles(candidates: PreviousListEntry[], summary: string): Promise<PreviousListEntry[] | null> {
+    if (candidates.length === 0) return []
     const control = Array.from(usersById.values()).find(u => u.username)
     if (!control) return null
     const controlAnswers = async (): Promise<boolean> => (await checkProfileExists(control.username)) === "exists"
@@ -862,7 +924,7 @@ export async function fetchUsers(
       return null
     }
     const gone: PreviousListEntry[] = []
-    for (const person of missing) {
+    for (const person of candidates) {
       await wait(PROFILE_CHECK_PAUSE_MS)
       const state = await checkProfileExists(person.username)
       if (state === "unknown") {
@@ -876,8 +938,8 @@ export async function fetchUsers(
       logger.warn(`${summary}: a profile known to exist stopped loading during the checks`)
       return null
     }
-    logger.info(`${summary}: checked their profiles, ${gone.length} no longer exist`)
-    return gone.length === hidden ? gone : null
+    logger.info(`${summary}: checked ${candidates.length} profile(s), ${gone.length} no longer exist`)
+    return gone
   }
 
   const incomplete = (): InstagramFetchError => new InstagramFetchError({
@@ -903,20 +965,19 @@ export async function fetchUsers(
       throw incomplete()
     }
     if (missing.length > hidden) {
-      const gone = await findGoneProfiles(missing, hidden, summary)
-      if (gone === null) {
+      const confirmed = await settleAmbiguity(missing, hidden, summary)
+      if (confirmed === null) {
         logger.warn(
           `${summary}, but the count only leaves room for ${hidden}: ${missing.length - hidden} of them left `
           + "and the list doesn't say which — refusing rather than guessing",
         )
         throw incomplete()
       }
-      for (const p of gone) {
+      for (const p of confirmed) {
         usersById.set(p.id, { ...p, isPrivate: false, isVerified: false })
       }
       logger.info(
-        `${summary}: kept the ${gone.length} whose profile no longer exists (counted, never listed); `
-        + `the other ${missing.length - gone.length} left`,
+        `${summary}: kept the ${confirmed.length} confirmed still counted; the other ${missing.length - confirmed.length} left`,
       )
       return Array.from(usersById.values())
     }

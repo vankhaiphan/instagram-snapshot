@@ -85,6 +85,7 @@ export async function takeSnapshot(payload: TakeSnapshotPayload, uiStore?: UISto
       return fetchUsers(uid, kind, credentials, {
         targetCount: counts[kind],
         previous: previous?.[kind] ?? null,
+        username,
         onProgress: loaded => uiStore?.setLoadingProgress(loaded, kind),
       })
     }

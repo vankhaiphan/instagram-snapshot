@@ -416,18 +416,31 @@ function profilePage(username: string | null): string {
  * id is in `gone`. With `throttled`, every profile page comes back without an
  * og:description, as Instagram's soft throttle does.
  */
-function stubPassesAndProfiles(subsets: number[][], { gone = [] as number[], throttled = false } = {}) {
+function stubPassesAndProfiles(
+  subsets: number[][],
+  { gone = [] as number[], throttled = false, unfollowed = [] as number[], searchBroken = false } = {},
+) {
   const passes = stubPassesReturning(subsets)
   const passFetch = passes.mockFetch.getMockImplementation()!
   const checked: string[] = []
+  const searched: string[] = []
   passes.mockFetch.mockImplementation((url: string) => {
-    const profile = new URL(url).pathname.match(/^\/u(\d+)\/$/)
+    const parsedUrl = new URL(url)
+    const searchedId = parsedUrl.searchParams.has("query") ? parsedUrl.pathname.match(/friendships\/(\d+)\//)?.[1] : undefined
+    if (searchedId) {
+      // Their own list, searched for the tracked profile: found unless they unfollowed (or the search is broken).
+      searched.push(searchedId)
+      const found = !searchBroken && !unfollowed.includes(Number(searchedId))
+      const body = JSON.stringify({ users: found ? [{ pk: "target-uid", username: "tracked" }] : [], next_max_id: null })
+      return Promise.resolve(new Response(body, { status: 200 }))
+    }
+    const profile = parsedUrl.pathname.match(/^\/u(\d+)\/$/)
     if (!profile) return passFetch(url)
     checked.push(profile[1])
     const exists = !throttled && !gone.includes(Number(profile[1]))
     return Promise.resolve(new Response(profilePage(exists ? `u${profile[1]}` : null), { status: 200 }))
   })
-  return { ...passes, profileChecks: () => checked }
+  return { ...passes, profileChecks: () => checked, searches: () => searched }
 }
 
 describe("checkProfileExists", () => {
@@ -550,6 +563,69 @@ describe("fetchUsers: reconciling against the previous snapshot and the count", 
     expect(users.find(u => u.id === "95")).toMatchObject({ fullName: "User 95" })
     // A control profile before and after, plus the 11 missing.
     expect(profileChecks()).toHaveLength(13)
+  })
+
+  it("resolves it when searching their own lists finds exactly the hidden number still following", async () => {
+    // 11 of the 12 missing unfollowed; 100 still follows but wasn't listed today.
+    const { searches, profileChecks } = stubPassesAndProfiles([range(1, 89)], { unfollowed: range(90, 99) })
+    vi.useFakeTimers()
+
+    const promise = fetchUsers("target-uid", "followers", credentials, {
+      targetCount: 90,
+      previous: previousOf(range(1, 100), 100),
+      username: "tracked",
+    })
+    await vi.advanceTimersByTimeAsync(60_000)
+    const users = await promise
+
+    expect(sortedIds(users)).toEqual([...range(1, 89), 100])
+    // A control before and after, plus the 11 missing; no profile pages needed.
+    expect(searches()).toHaveLength(13)
+    expect(profileChecks()).toHaveLength(0)
+  })
+
+  it("falls back to profile pages for those the search didn't find (private or deactivated)", async () => {
+    // Nobody found by searching (all private, say); 95 is deactivated.
+    stubPassesAndProfiles([range(1, 89)], { unfollowed: range(90, 100), gone: [95] })
+    vi.useFakeTimers()
+
+    const promise = fetchUsers("target-uid", "followers", credentials, {
+      targetCount: 90,
+      previous: previousOf(range(1, 100), 100),
+      username: "tracked",
+    })
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect(sortedIds(await promise)).toEqual([...range(1, 89), 95])
+  })
+
+  it("refuses when searching finds more still following than the count leaves room for", async () => {
+    stubPassesAndProfiles([range(1, 89)], { unfollowed: range(92, 99) })
+    vi.useFakeTimers()
+
+    const promise = fetchUsers("target-uid", "followers", credentials, {
+      targetCount: 90,
+      previous: previousOf(range(1, 100), 100),
+      username: "tracked",
+    }).catch(e => e)
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect((await promise).reason).toMatchObject({ kind: "incomplete", fetched: 89 })
+  })
+
+  it("doesn't trust searching when the control isn't found, and falls back to profile pages", async () => {
+    const { searches } = stubPassesAndProfiles([range(1, 89)], { searchBroken: true, gone: [95] })
+    vi.useFakeTimers()
+
+    const promise = fetchUsers("target-uid", "followers", credentials, {
+      targetCount: 90,
+      previous: previousOf(range(1, 100), 100),
+      username: "tracked",
+    })
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect(sortedIds(await promise)).toEqual([...range(1, 89), 95])
+    expect(searches()).toHaveLength(1)
   })
 
   it("refuses when the number of gone profiles doesn't match the hidden number", async () => {

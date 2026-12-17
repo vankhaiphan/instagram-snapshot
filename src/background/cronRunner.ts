@@ -73,6 +73,7 @@ async function runOne(uid: string, credentials: InstagramCredentials): Promise<v
     fetchUsers(uid, kind, credentials, {
       targetCount: counts[kind],
       previous: await database.getPreviousList(uid, kind === "followers"),
+      username,
     })
   const followers = await fetchSide("followers")
   const following = await fetchSide("following")
