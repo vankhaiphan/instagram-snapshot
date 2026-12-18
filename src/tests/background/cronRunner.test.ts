@@ -84,6 +84,23 @@ describe("runDueCrons", () => {
     })
   })
 
+  it("doesn't start a second catch-up while one is running (two Instagram tabs announcing themselves)", async () => {
+    mockDb.getAllCrons.mockResolvedValue([
+      { uid: "u1", interval: 24, lastRun: 0, dueSince: 1000, notified: true, lastError: null },
+    ])
+
+    const [first, second] = await Promise.all([runDueCrons(credentials), runDueCrons(credentials)])
+
+    expect(second).toBe(first)
+    expect(mockDb.saveSnapshot).toHaveBeenCalledTimes(1)
+    // Both lists, once each.
+    expect(mockFetchUsers).toHaveBeenCalledTimes(2)
+
+    // Once it's over, the next announcement starts a fresh catch-up.
+    await runDueCrons(credentials)
+    expect(mockDb.saveSnapshot).toHaveBeenCalledTimes(2)
+  })
+
   it("classifies missing credentials as not_logged_in for every due cron, without fetching anything", async () => {
     mockDb.getAllCrons.mockResolvedValue([
       { uid: "u1", interval: 24, lastRun: 0, dueSince: 1000, notified: true, lastError: null },

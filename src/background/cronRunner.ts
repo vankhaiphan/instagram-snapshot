@@ -89,14 +89,38 @@ async function runOne(uid: string, credentials: InstagramCredentials): Promise<v
 }
 
 /**
+ * The catch-up under way, if any. Every Instagram tab that loads announces
+ * itself, so two tabs (or a reload mid-run) would otherwise start a second
+ * catch-up that snapshots the same profiles at the same time: twice the
+ * requests, enough to get throttled (seen 2026-12-18), and duplicate
+ * snapshots. A second call while one runs gets that one's result.
+ */
+let catchUpInProgress: Promise<CronRunSummary> | null = null
+
+/**
  * Works through every due schedule one after another, never in a burst,
  * with a random 5–15 s gap in between. Only called on CONTENT_READY from a
  * live Instagram tab, since that's the only place credentials come from;
  * an alarm on its own never gets here.
  */
-export async function runDueCrons(
+export function runDueCrons(
   credentials: InstagramCredentials,
   options: { signal?: AbortSignal } = {},
+): Promise<CronRunSummary> {
+  if (catchUpInProgress) {
+    logger.info("Due schedules are already being caught up on; not starting a second run")
+    return catchUpInProgress
+  }
+  const run = catchUp(credentials, options).finally(() => {
+    catchUpInProgress = null
+  })
+  catchUpInProgress = run
+  return run
+}
+
+async function catchUp(
+  credentials: InstagramCredentials,
+  options: { signal?: AbortSignal },
 ): Promise<CronRunSummary> {
   const due = (await database.getAllCrons()).filter(schedule => schedule.dueSince != null)
   const summary: CronRunSummary = { processed: due.length, succeeded: 0, failed: 0 }

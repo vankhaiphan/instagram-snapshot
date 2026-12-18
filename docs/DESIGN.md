@@ -131,7 +131,7 @@ A refusal throws `InstagramFetchError` with kind `incomplete` (`fetched`, `expec
 ## Scheduled snapshots
 
 - A 30-minute alarm marks schedules as *due* (`dueSince`). Each due schedule shows a badge and one notification; the `notified` flag is persisted, so this survives service-worker restarts.
-- Schedules never open tabs on their own. When a logged-in Instagram tab's content script announces itself (`CONTENT_READY`), all due jobs run one at a time, 5–15 s apart, with the same fetch and reconciliation logic as a manual snapshot.
+- Schedules never open tabs on their own. When a logged-in Instagram tab's content script announces itself (`CONTENT_READY`), all due jobs run one at a time, 5–15 s apart, with the same fetch and reconciliation logic as a manual snapshot. Only one catch-up runs at a time: another tab announcing itself mid-run joins the one under way instead of starting a second, which would snapshot the same profiles twice at once (seen 2026-12-18, likely why Instagram answered with HTML pages that day).
 - Failures are classified as `not_logged_in | rate_limited | network | invalid_response | unknown`, plus a message, and shown per schedule in the dashboard.
 
 **Locks:** a snapshot in flight holds a lock keyed by the numeric user id. The popup, content script and cron runner all use the same key. Locks live in `browser.storage.session` with a 10-minute timeout as a stuck-lock safety net, and the popup offers "Force unlock".
