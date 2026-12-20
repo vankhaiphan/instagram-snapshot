@@ -899,6 +899,25 @@ export async function fetchUsers(
   }
 
   /**
+   * The count says nobody is hidden, so the missing left. That leans on the
+   * gap between count and list staying put, and it doesn't always: on
+   * 2026-12-20 a following list's gap shifted while someone still followed
+   * was hidden, and they'd have been recorded as unfollowed. So the missing
+   * are looked up anyway, and anyone found is kept. Only direct evidence that
+   * they're still there counts (the searches); a vanished profile doesn't,
+   * since a deleted account leaves the count. Too many missing to look up is
+   * a mass change, and the count is trusted.
+   */
+  async function findStillThere(missing: PreviousListEntry[], summary: string): Promise<PreviousListEntry[]> {
+    if (missing.length > MAX_PROFILE_CHECKS) return []
+    const lookable = missing.filter(p => p.username)
+    const found = (await findInTrackedList(lookable, summary)) ?? []
+    const rest = lookable.filter(p => !found.includes(p))
+    found.push(...((await findInTheirLists(rest, summary)) ?? []))
+    return found
+  }
+
+  /**
    * Last resort for a manual snapshot: the person taking it checks in the app
    * and says who is still there. Their answer is held to the same arithmetic:
    * at most `hidden` stay, and the rest of `hidden` (counted people never
@@ -1040,7 +1059,20 @@ export async function fetchUsers(
     const summary = `${kind}: ${listed} listed, ${expectedSize} expected (count ${targetCount}), `
       + `${missing.length} previously-seen missing`
     if (hidden <= 0) {
-      logger.info(missing.length > 0 ? `${summary}: nobody hidden, so they left` : `${summary}: nobody hidden`)
+      if (missing.length === 0) {
+        logger.info(`${summary}: nobody hidden`)
+        return Array.from(usersById.values())
+      }
+      const stillThere = await findStillThere(missing, summary)
+      for (const p of stillThere) {
+        usersById.set(p.id, { ...p, isPrivate: false, isVerified: false })
+      }
+      logger.info(
+        stillThere.length > 0
+          ? `${summary}: the count says nobody is hidden, yet ${stillThere.length} were found still there (kept); `
+          + `the other ${missing.length - stillThere.length} left`
+          : `${summary}: nobody hidden, so they left`,
+      )
       return Array.from(usersById.values())
     }
     if (lastFailure !== null) {

@@ -83,7 +83,7 @@ So a list is the **union of several passes**:
 
 ### Reconciliation (when a previous snapshot exists)
 
-The profile count includes accounts Instagram never lists, for example deactivated ones: one following list showed 109 people at a count of 114, every time. That gap is taken as stable, so:
+The profile count includes accounts Instagram never lists, for example deactivated ones: one following list showed 109 people at a count of 114, every time. That gap is taken as stable, so the arithmetic below holds. It isn't always: on 2026-12-20 that same list's gap shifted (one of the unlisted dropped out of the count or showed up) on the day someone still followed was hidden, and the count said nobody was hidden. Hence the lookup in the first row.
 
 ```
 expected = previous list size + (count now − count at the previous snapshot)
@@ -95,7 +95,7 @@ Passes stop as soon as `listed ≥ expected`. Then:
 
 | Case | Meaning | Result |
 |---|---|---|
-| `hidden ≤ 0` | Nobody is hidden | The missing left; saved |
+| `hidden ≤ 0` | Nobody is hidden, by the count | The missing are looked up anyway with the two searches below (at most 30); anyone found is kept, the rest left; saved |
 | `missing ≤ hidden` | The count leaves room for all of them | They're kept, with their stored name and avatar; saved |
 | `missing > hidden` | Some of them left, and the list doesn't say which | Read up to 10 passes, then check the missing people's profile pages (below); refused if that doesn't settle it |
 

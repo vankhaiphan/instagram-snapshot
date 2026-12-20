@@ -529,16 +529,37 @@ describe("fetchUsers: reconciling against the previous snapshot and the count", 
 
   it("records an unfollow on a profile whose count always includes accounts Instagram never lists", async () => {
     // A following list of 109 listed at a count of 114, every time. One unfollow: 113 counted, 108 listed.
-    const { passCount } = stubPassesReturning([range(1, 108)])
+    const { passCount, nameSearches } = stubPassesAndProfiles([range(1, 108)])
+    vi.useFakeTimers()
 
-    const users = await fetchUsers("target-uid", "following", credentials, {
+    const promise = fetchUsers("target-uid", "following", credentials, {
       targetCount: 113,
       previous: previousOf(range(1, 109), 114),
     })
+    await vi.advanceTimersByTimeAsync(60_000)
 
-    expect(sortedIds(users)).toEqual(range(1, 108))
+    expect(sortedIds(await promise)).toEqual(range(1, 108))
     // 108 is everyone listable: no passes beyond the two started in parallel.
     expect(passCount()).toBeLessThanOrEqual(2)
+    // The one missing was looked up (with a control before and after), and not found.
+    expect(nameSearches()).toEqual(["u1", "u109", "u1"])
+  })
+
+  it("keeps someone the count calls gone when a search finds them still there (the unlisted gap shifted)", async () => {
+    // Real case 2026-12-20: 109 listed at 114 counted. Today one of the 5 unlisted
+    // dropped out of the count, 109 is hidden, and 110 is newly followed:
+    // 109 listed at 114 again, so the count says nobody is hidden and 109 left.
+    stubPassesAndProfiles([[...range(1, 108), 110]], { foundByName: [109] })
+    vi.useFakeTimers()
+
+    const promise = fetchUsers("target-uid", "following", credentials, {
+      targetCount: 114,
+      previous: previousOf(range(1, 109), 114),
+      username: "tracked",
+    })
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect(sortedIds(await promise)).toEqual(range(1, 110))
   })
 
   it("accepts the same listable people as last time on a profile with a stable unlisted gap", async () => {
