@@ -52,8 +52,12 @@ const vi = {
       title: "Ai vẫn còn trong danh sách {list} của {username}?",
       explain: "Danh sách của Instagram không cho biết ai đã rời đi. {count} người từ lần chụp trước đang vắng mặt, và số trên profile chỉ chừa chỗ cho tối đa {max} người trong số đó.",
       how_to_check: {
-        followers: "Hãy kiểm tra từng người trong app Instagram (nếu bạn đăng nhập bằng {username}, profile của họ sẽ hiện \"Theo dõi bạn\"), rồi đánh dấu những ai vẫn đang theo dõi. Người không được đánh dấu sẽ được ghi là đã rời đi.",
-        following: "Hãy kiểm tra từng người trong app Instagram (danh sách đang theo dõi của {username}, hoặc nút theo dõi trên profile họ), rồi đánh dấu những ai vẫn được theo dõi. Người không được đánh dấu sẽ được ghi là đã bỏ theo dõi.",
+        followers: "Mở profile từng người, vào danh sách Đang theo dõi của họ và tìm {username}: nếu có thì đánh dấu. Người không được đánh dấu sẽ được ghi là đã rời đi. (Tài khoản riêng tư chỉ xem được từ tài khoản họ cho phép.)",
+        following: "Mở danh sách Đang theo dõi của {username} và tìm từng tên: nếu có thì đánh dấu. Người không được đánh dấu sẽ được ghi là đã bỏ theo dõi.",
+      },
+      found: {
+        followers: "Kiểm tra tự động đã thấy người này vẫn theo dõi",
+        following: "Kiểm tra tự động đã thấy vẫn đang theo dõi người này",
       },
       open_profile: "Mở profile",
       summary: "{stayed} người còn lại, {left} người rời đi.",
@@ -93,6 +97,7 @@ const vi = {
         summary: "{count} lần chụp, lần gần nhất {time}",
         followers: "Người theo dõi",
         following: "Đang theo dõi",
+        saved: "{saved} người trong danh sách đã lưu (Instagram đếm cả một số người nó không bao giờ hiển thị)",
       },
       tabs: {
         overview: "Tổng quan",

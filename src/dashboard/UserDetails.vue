@@ -6,7 +6,7 @@ import { createLogger } from "../utils/logger"
 import UserDetailsHeader from "./components/UserDetailsHeader.vue"
 import UserStatsGrid from "./components/UserStatsGrid.vue"
 import SnapshotHistory from "./components/SnapshotHistory.vue"
-import type { HistoryEntry, UserMetadata } from "../types/database"
+import type { HistoryEntry, ProfileCounts, UserMetadata } from "../types/database"
 import type { CombinedHistoryEntry, DiffCounts } from "../types/etc"
 
 // The chart pulls in ECharts, which is heavy; loading it on demand keeps it in a
@@ -28,6 +28,8 @@ const snapshotTotal = ref(0)
 const latestAt = ref<number | null>(null)
 const followerTotal = ref(0)
 const followingTotal = ref(0)
+/** Instagram's own counts, from the newest snapshot that recorded them. */
+const profileCounts = ref<ProfileCounts | null>(null)
 const tab = ref<DetailTab>("overview")
 const chartVisible = ref(false)
 const timeline = ref<CombinedHistoryEntry[]>([])
@@ -80,10 +82,15 @@ async function refresh(): Promise<void> {
     const stored = await database.snapshots.where("belongToId").equals(uid).toArray()
     snapshotTotal.value = stored.length
     let newest: number | null = null
+    let counted: { timestamp: number, counts: ProfileCounts } | null = null
     for (const snap of stored) {
       if (newest === null || snap.timestamp > newest) newest = snap.timestamp
+      if (snap.profileCounts && (counted === null || snap.timestamp > counted.timestamp)) {
+        counted = { timestamp: snap.timestamp, counts: snap.profileCounts }
+      }
     }
     latestAt.value = newest
+    profileCounts.value = counted?.counts ?? null
 
     const [followerItems, followingItems] = await Promise.all([
       database.getSnapshotHistory(uid, true),
@@ -125,6 +132,7 @@ onMounted(refresh)
       <UserStatsGrid
         :current-followers-count="followerTotal"
         :current-following-count="followingTotal"
+        :profile-counts="profileCounts"
         :total-snapshots="snapshotTotal"
         :last-snapshot="latestAt"
       />

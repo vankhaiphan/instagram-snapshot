@@ -73,7 +73,7 @@ describe("useUIStore", () => {
 
   it("askWhoStayed opens a question that answerQuestion settles and closes", async () => {
     const store = useUIStore()
-    const question = { list: "followers" as const, candidates: [], maxStillThere: 1, minStillThere: 0 }
+    const question = { list: "followers" as const, candidates: [], maxStillThere: 1, minStillThere: 0, confirmed: [] }
 
     const answer = store.askWhoStayed(question, "tracked")
     expect(store.question).toMatchObject({ username: "tracked", maxStillThere: 1 })
@@ -85,7 +85,7 @@ describe("useUIStore", () => {
 
   it("a new question cancels one still open", async () => {
     const store = useUIStore()
-    const question = { list: "followers" as const, candidates: [], maxStillThere: 1, minStillThere: 0 }
+    const question = { list: "followers" as const, candidates: [], maxStillThere: 1, minStillThere: 0, confirmed: [] }
 
     const first = store.askWhoStayed(question, "a")
     store.askWhoStayed(question, "b")

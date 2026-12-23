@@ -719,8 +719,43 @@ describe("fetchUsers: reconciling against the previous snapshot and the count", 
       list: "followers",
       maxStillThere: 1,
       minStillThere: 0,
+      confirmed: [],
     }))
     expect(askWhoStayed.mock.calls[0][0].candidates.map((p: { id: string }) => p.id)).toEqual(range(90, 100).map(String))
+  })
+
+  it("asks about the rest with whoever the checks already found ticked, when they found too few", async () => {
+    // Real case 2026-12-23: 2 hidden, 11 missing; searching their lists finds 1
+    // still following, the name search is broken. The find must reach the question.
+    stubPassesAndProfiles([range(1, 89)], { unfollowed: range(90, 99) })
+    const askWhoStayed = vi.fn().mockResolvedValue(["100", "97"])
+    vi.useFakeTimers()
+
+    const promise = fetchUsers("target-uid", "followers", credentials, {
+      targetCount: 91,
+      previous: previousOf(range(1, 100), 100),
+      username: "tracked",
+      askWhoStayed,
+    })
+    await vi.advanceTimersByTimeAsync(120_000)
+
+    expect(sortedIds(await promise)).toEqual([...range(1, 89), 97, 100])
+    expect(askWhoStayed).toHaveBeenCalledWith(expect.objectContaining({ maxStillThere: 2, minStillThere: 1, confirmed: ["100"] }))
+  })
+
+  it("refuses an answer that drops someone the checks found still there", async () => {
+    stubPassesAndProfiles([range(1, 89)], { unfollowed: range(90, 99) })
+    vi.useFakeTimers()
+
+    const promise = fetchUsers("target-uid", "followers", credentials, {
+      targetCount: 91,
+      previous: previousOf(range(1, 100), 100),
+      username: "tracked",
+      askWhoStayed: () => Promise.resolve(["97"]),
+    }).catch(e => e)
+    await vi.advanceTimersByTimeAsync(120_000)
+
+    expect((await promise).reason).toMatchObject({ kind: "incomplete", fetched: 89 })
   })
 
   it("accepts an answer that nobody missing is still there (the hidden one is new)", async () => {

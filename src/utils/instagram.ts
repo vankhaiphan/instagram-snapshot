@@ -682,6 +682,8 @@ export interface WhoStayedQuestion {
   maxStillThere: number
   /** And at least this many: fewer would leave more counted people unlisted than a list may have. */
   minStillThere: number
+  /** Ids the automatic checks already found still there: they stay ticked, only the rest is open. */
+  confirmed: readonly string[]
 }
 
 /** Ids of the candidates the person says are still there, or null to save nothing. */
@@ -875,14 +877,16 @@ export async function fetchUsers(
    * 3. load their profile page: a deactivated account is counted but never
    *    listed, and has no profile page.
    * When exactly `hidden` are confirmed, those are kept and everyone else
-   * left. Returns the confirmed ones, or null when that doesn't settle it.
+   * left (`settled`). Otherwise `confirmed` holds whoever was found, for the
+   * question to start from; it's empty when more were found than the count
+   * allows, since then a check can't be trusted.
    */
   async function settleAmbiguity(
     missing: PreviousListEntry[],
     hidden: number,
     summary: string,
-  ): Promise<PreviousListEntry[] | null> {
-    if (missing.length > MAX_PROFILE_CHECKS || missing.some(p => !p.username)) return null
+  ): Promise<{ settled: boolean, confirmed: PreviousListEntry[] }> {
+    if (missing.length > MAX_PROFILE_CHECKS || missing.some(p => !p.username)) return { settled: false, confirmed: [] }
     const confirmed: PreviousListEntry[] = []
     const steps: Array<(candidates: PreviousListEntry[]) => Promise<PreviousListEntry[] | null>> = [
       candidates => findInTrackedList(candidates, summary),
@@ -892,10 +896,10 @@ export async function fetchUsers(
     for (const step of steps) {
       const candidates = missing.filter(p => !confirmed.includes(p))
       confirmed.push(...((await step(candidates)) ?? []))
-      if (confirmed.length > hidden) return null
-      if (confirmed.length === hidden) return confirmed
+      if (confirmed.length > hidden) return { settled: false, confirmed: [] }
+      if (confirmed.length === hidden) return { settled: true, confirmed }
     }
-    return null
+    return { settled: false, confirmed }
   }
 
   /**
@@ -921,24 +925,36 @@ export async function fetchUsers(
    * Last resort for a manual snapshot: the person taking it checks in the app
    * and says who is still there. Their answer is held to the same arithmetic:
    * at most `hidden` stay, and the rest of `hidden` (counted people never
-   * listed, likely new) must fit the unseen allowance.
+   * listed, likely new) must fit the unseen allowance. Whoever the checks
+   * already found (`confirmed`) is ticked from the start and must stay ticked.
    */
   async function askThePerson(
     missing: PreviousListEntry[],
     hidden: number,
     maxUnseen: number,
+    confirmed: PreviousListEntry[],
     summary: string,
   ): Promise<PreviousListEntry[] | null> {
     if (!askWhoStayed || missing.length > MAX_ASKED) return null
-    const minStillThere = Math.max(0, hidden - maxUnseen)
-    logger.info(`${summary}: the checks couldn't settle it, asking who is still there`)
-    const answer = await askWhoStayed({ list: kind, candidates: missing, maxStillThere: hidden, minStillThere })
+    const minStillThere = Math.max(confirmed.length, hidden - maxUnseen)
+    const confirmedIds = confirmed.map(p => p.id)
+    logger.info(
+      `${summary}: the checks couldn't settle it (${confirmed.length} found still there), asking who else is`,
+    )
+    const answer = await askWhoStayed({
+      list: kind,
+      candidates: missing,
+      maxStillThere: hidden,
+      minStillThere,
+      confirmed: confirmedIds,
+    })
     if (answer === null) {
       logger.info(`${summary}: not answered`)
       return null
     }
     const picked = missing.filter(p => answer.includes(p.id))
     const fits = picked.length === new Set(answer).size && picked.length <= hidden && picked.length >= minStillThere
+      && confirmedIds.every(id => answer.includes(id))
     if (!fits || picked.some(p => !p.username)) {
       logger.warn(`${summary}: the answer (${answer.length} still there) doesn't fit the count`)
       return null
@@ -957,8 +973,10 @@ export async function fetchUsers(
   ): Promise<PreviousListEntry[] | null> {
     if (candidates.length === 0) return []
     if (!control) return null
-    if ((await found(control)) !== true) {
-      logger.warn(`${summary}: ${describe.what} failed for someone on today's list, so it can't be trusted`)
+    const controlFound = await found(control)
+    if (controlFound !== true) {
+      const why = controlFound === null ? "the request failed" : "it didn't find them"
+      logger.warn(`${summary}: ${describe.what} failed for someone on today's list (${why}), so it can't be trusted`)
       return null
     }
     const confirmed: PreviousListEntry[] = []
@@ -1080,8 +1098,10 @@ export async function fetchUsers(
       throw incomplete()
     }
     if (missing.length > hidden) {
-      const confirmed = await settleAmbiguity(missing, hidden, summary)
-        ?? await askThePerson(missing, hidden, maxUnseen, summary)
+      const checks = await settleAmbiguity(missing, hidden, summary)
+      const confirmed = checks.settled
+        ? checks.confirmed
+        : await askThePerson(missing, hidden, maxUnseen, checks.confirmed, summary)
       if (confirmed === null) {
         logger.warn(
           `${summary}, but the count only leaves room for ${hidden}: ${missing.length - hidden} of them left `
